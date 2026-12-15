@@ -1,11 +1,13 @@
 use frankenstein::methods::{
-    AnswerChatJoinRequestQueryParams, GetChatParams, RestrictChatMemberParams,
+    AnswerChatJoinRequestQueryParams, AnswerWidgetQueryParams, GetChatParams,
+    RestrictChatMemberParams, SetMySettingsParams,
 };
+use frankenstein::types::CallbackQueryMode;
 
 use super::is_supported;
 
 #[test]
-fn whitelist_covers_guard_bot_and_moderation_methods() {
+fn whitelist_covers_supported_telegram_methods() {
     for method in [
         "answer_chat_join_request_query",
         "send_chat_join_request_web_app",
@@ -16,11 +18,32 @@ fn whitelist_covers_guard_bot_and_moderation_methods() {
         "unban_chat_member",
         "answer_callback_query",
         "get_chat",
+        "get_me",
+        "set_my_settings",
+        "send_widget",
+        "send_shared_widget",
+        "answer_widget_query",
+        "edit_message_widget_data",
+        "edit_shared_widget_data",
     ] {
         assert!(is_supported(method), "{method} should be supported");
     }
     assert!(!is_supported("send_message")); // relay path, not an action
     assert!(!is_supported("delete_webhook")); // adapter-internal only
+}
+
+#[test]
+fn bot_settings_and_widget_reply_accept_bot_api_fields() {
+    let settings: SetMySettingsParams =
+        serde_json::from_str(r#"{"callback_query_mode":"inline","has_topic_sidebar":true}"#)
+            .unwrap();
+    assert_eq!(settings.callback_query_mode, Some(CallbackQueryMode::Inline));
+    assert_eq!(settings.has_topic_sidebar, Some(true));
+
+    let params: AnswerWidgetQueryParams =
+        serde_json::from_str(r#"{"widget_query_id":"q1","data":"reply"}"#).unwrap();
+    assert_eq!(params.widget_query_id, "q1");
+    assert_eq!(params.data.as_deref(), Some("reply"));
 }
 
 // The action channel deserializes event.data straight into frankenstein params

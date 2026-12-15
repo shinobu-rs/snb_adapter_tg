@@ -55,6 +55,8 @@ fn other_kind_name(content: &UpdateContent) -> &'static str {
         UpdateContent::InlineQuery(_) => "InlineQuery",
         UpdateContent::ChosenInlineResult(_) => "ChosenInlineResult",
         UpdateContent::CallbackQuery(_) => "CallbackQuery",
+        UpdateContent::WidgetQuery(_) => "WidgetQuery",
+        UpdateContent::SharedWidgetQuery(_) => "SharedWidgetQuery",
         UpdateContent::ShippingQuery(_) => "ShippingQuery",
         UpdateContent::PreCheckoutQuery(_) => "PreCheckoutQuery",
         UpdateContent::PurchasedPaidMedia(_) => "PurchasedPaidMedia",
@@ -68,8 +70,6 @@ fn other_kind_name(content: &UpdateContent) -> &'static str {
         UpdateContent::ManagedBot(_) => "ManagedBot",
         UpdateContent::Subscription(_) => "Subscription",
         UpdateContent::StoppedMessageGeneration(_) => "StoppedMessageGeneration",
-        // UpdateContent is not #[non_exhaustive] in 0.52.1; if a crate upgrade
-        // adds variants the compiler will point here.
     }
 }
 
@@ -132,8 +132,7 @@ fn convert_attachments(msg: &frankenstein::types::Message) -> Vec<ContentItem> {
         });
     }
 
-    // Bot API 10.1/10.0 content kinds with no snb_core representation yet:
-    // forward raw JSON so such messages are not silently empty.
+    // Preserve Telegram-specific message content as JSON.
     if let Some(rich) = msg.rich_message.as_deref() {
         items.push(ContentItem::Other {
             kind: "rich_message".to_string(),
@@ -144,6 +143,18 @@ fn convert_attachments(msg: &frankenstein::types::Message) -> Vec<ContentItem> {
         items.push(ContentItem::Other {
             kind: "live_photo".to_string(),
             data: serde_json::to_string(live).unwrap_or_default(),
+        });
+    }
+    if let Some(widget) = msg.widget.as_deref() {
+        items.push(ContentItem::Other {
+            kind: "widget".to_string(),
+            data: serde_json::to_string(widget).unwrap_or_default(),
+        });
+    }
+    if let Some(access) = &msg.write_access_allowed {
+        items.push(ContentItem::Other {
+            kind: "write_access_allowed".to_string(),
+            data: serde_json::to_string(access).unwrap_or_default(),
         });
     }
 

@@ -130,9 +130,11 @@ async fn send_message_items(bot: Bot, chat_id: i64, msg: Message, origin: String
                     send_file(
                         &bot,
                         chat_id,
-                        source,
-                        file_name,
-                        file_id,
+                        FileAttachment {
+                            source,
+                            file_name,
+                            file_id,
+                        },
                         first_caption.take(),
                         reply_to.as_deref(),
                         delete_after,
@@ -291,18 +293,15 @@ async fn send_text(
     }
 }
 
-
 async fn send_file(
     bot: &Bot,
     chat_id: i64,
-    source: FileSource,
-    file_name: Option<String>,
-    file_id: Option<String>,
+    file: FileAttachment,
     caption: Option<FormattedPayload>,
     reply_to: Option<&str>,
     delete_after: Option<Duration>,
 ) -> Vec<i32> {
-    let (upload, cleanup) = match file_upload_from_source(source, file_name, file_id) {
+    let (upload, cleanup) = match file_upload_from_source(file) {
         Ok(prepared) => prepared,
         Err(e) => {
             log::error!("TGAdapter cannot prepare file: {e:#}");
@@ -426,7 +425,16 @@ async fn send_file_media_group(
         }) = files.into_iter().next()
         {
             return send_file(
-                bot, chat_id, source, file_name, file_id, caption, reply_to, delete_after,
+                bot,
+                chat_id,
+                FileAttachment {
+                    source,
+                    file_name,
+                    file_id,
+                },
+                caption,
+                reply_to,
+                delete_after,
             )
             .await;
         }
@@ -445,7 +453,11 @@ async fn send_file_media_group(
         else {
             unreachable!();
         };
-        let (upload, cleanup) = match file_upload_from_source(source, file_name, file_id) {
+        let (upload, cleanup) = match file_upload_from_source(FileAttachment {
+            source,
+            file_name,
+            file_id,
+        }) {
             Ok(prepared) => prepared,
             Err(e) => {
                 log::error!("TGAdapter cannot prepare file: {e:#}");
@@ -648,6 +660,12 @@ fn reply_parameters(reply_to: Option<&str>) -> Option<ReplyParameters> {
     Some(ReplyParameters::builder().message_id(msg_id).build())
 }
 
+struct FileAttachment {
+    source: FileSource,
+    file_name: Option<String>,
+    file_id: Option<String>,
+}
+
 /// Prepare a `FileUpload` for a file source. Returns the upload plus an
 /// optional outbox path to delete after the send completes.
 ///
@@ -656,9 +674,11 @@ fn reply_parameters(reply_to: Option<&str>) -> Option<ReplyParameters> {
 /// `.unwrap()` upstream) — so byte payloads and renames are materialized
 /// under `data/<plugin>/outbox/<unique>/<desired_name>`.
 fn file_upload_from_source(
-    source: FileSource,
-    file_name: Option<String>,
-    file_id: Option<String>,
+    FileAttachment {
+        source,
+        file_name,
+        file_id,
+    }: FileAttachment,
 ) -> anyhow::Result<(FileUpload, Option<PathBuf>)> {
     if let Some(fid) = non_empty(file_id) {
         return Ok((FileUpload::String(fid), None));

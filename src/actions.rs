@@ -1,6 +1,6 @@
 //! Adapter-local outgoing action channel.
 //!
-//! Plugins drive Telegram moderation / guard-bot methods without any
+//! Plugins call selected Telegram methods without any
 //! `snb_core` ABI surface: send an `EventType::Other("tg:<method>")` event
 //! targeted at `TGAdapter` whose `data` is the Bot API params as JSON
 //! (frankenstein's params structs deserialize Bot-API field names directly).
@@ -10,11 +10,13 @@
 use anyhow::Context as _;
 use frankenstein::AsyncTelegramApi;
 use frankenstein::client_reqwest::Bot;
+use frankenstein::response::MethodResponse;
+use serde_json::Value;
 use snb_core::event::{Event, EventType};
 
 use crate::state;
 
-const SUPPORTED: [&str; 9] = [
+const SUPPORTED: &[&str] = &[
     "answer_chat_join_request_query",
     "send_chat_join_request_web_app",
     "approve_chat_join_request",
@@ -24,6 +26,13 @@ const SUPPORTED: [&str; 9] = [
     "unban_chat_member",
     "answer_callback_query",
     "get_chat",
+    "get_me",
+    "set_my_settings",
+    "send_widget",
+    "send_shared_widget",
+    "answer_widget_query",
+    "edit_message_widget_data",
+    "edit_shared_widget_data",
 ];
 
 pub(crate) fn is_supported(method: &str) -> bool {
@@ -49,27 +58,31 @@ pub(crate) fn dispatch(method: &str, event: &Event) -> anyhow::Result<()> {
 macro_rules! action {
     ($bot:expr, $data:expr, $params_ty:ty, $call:ident) => {{
         match serde_json::from_str::<$params_ty>(&$data) {
-            Ok(params) => match $bot.$call(&params).await {
-                Ok(resp) => (
-                    true,
-                    serde_json::to_value(&resp.result).unwrap_or(serde_json::Value::Null),
-                ),
-                Err(e) => (false, serde_json::Value::String(e.to_string())),
-            },
+            Ok(params) => action_result($bot.$call(&params).await),
             Err(e) => (
                 false,
-                serde_json::Value::String(format!("invalid params: {e}")),
+                Value::String(format!("invalid params: {e}")),
             ),
         }
     }};
 }
 
+fn action_result<T: serde::Serialize>(
+    response: Result<MethodResponse<T>, frankenstein::Error>,
+) -> (bool, Value) {
+    match response {
+        Ok(response) => (true, serde_json::to_value(response.result).unwrap_or(Value::Null)),
+        Err(error) => (false, Value::String(error.to_string())),
+    }
+}
+
 async fn run_action(bot: Bot, method: String, data: String, reply_plugin: Option<String>) {
     use frankenstein::methods::{
-        AnswerCallbackQueryParams, AnswerChatJoinRequestQueryParams,
+        AnswerCallbackQueryParams, AnswerChatJoinRequestQueryParams, AnswerWidgetQueryParams,
         ApproveChatJoinRequestParams, BanChatMemberParams, DeclineChatJoinRequestParams,
-        GetChatParams, RestrictChatMemberParams, SendChatJoinRequestWebAppParams,
-        UnbanChatMemberParams,
+        EditMessageWidgetDataParams, EditSharedWidgetDataParams, GetChatParams,
+        RestrictChatMemberParams, SendChatJoinRequestWebAppParams, SendSharedWidgetParams,
+        SendWidgetParams, SetMySettingsParams, UnbanChatMemberParams,
     };
 
     let (ok, payload) = match method.as_str() {
@@ -94,6 +107,17 @@ async fn run_action(bot: Bot, method: String, data: String, reply_plugin: Option
             action!(bot, data, AnswerCallbackQueryParams, answer_callback_query)
         }
         "get_chat" => action!(bot, data, GetChatParams, get_chat),
+        "get_me" => action_result(bot.get_me().await),
+        "set_my_settings" => action!(bot, data, SetMySettingsParams, set_my_settings),
+        "send_widget" => action!(bot, data, SendWidgetParams, send_widget),
+        "send_shared_widget" => action!(bot, data, SendSharedWidgetParams, send_shared_widget),
+        "answer_widget_query" => action!(bot, data, AnswerWidgetQueryParams, answer_widget_query),
+        "edit_message_widget_data" => {
+            action!(bot, data, EditMessageWidgetDataParams, edit_message_widget_data)
+        }
+        "edit_shared_widget_data" => {
+            action!(bot, data, EditSharedWidgetDataParams, edit_shared_widget_data)
+        }
         // dispatch() already rejected anything else. Fall through to the
         // normal (ok, payload) path below instead of returning early, so the
         // `if !ok` log (single error log, no double-logging) and the

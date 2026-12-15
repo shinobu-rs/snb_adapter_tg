@@ -1,7 +1,7 @@
 //! Telegram adapter for the Shinobu bot framework.
 //!
-//! Connects to the Telegram Bot API (10.1) via [`frankenstein`] and converts
-//! incoming updates into [`Event`](snb_core::event::Event)s. Requires a bot
+//! Connects to Telegram Bot API 10.5 via [`frankenstein`] and converts
+//! incoming updates into [`Event`]s. Requires a bot
 //! token configured in `configs/TGAdapter/config.toml`.
 
 mod actions;

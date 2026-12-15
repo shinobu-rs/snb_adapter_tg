@@ -107,6 +107,66 @@ fn chat_join_request_passes_through_with_query_id() {
 }
 
 #[test]
+fn widget_queries_preserve_the_bot_api_payload() {
+    let user = serde_json::json!({"id": 7, "is_bot": false, "first_name": "u"});
+    let widget = serde_json::json!({
+        "id": "q1", "from": user, "chat_instance": "chat",
+        "type": {"type": "data"}, "data": "hello"
+    });
+    let shared = serde_json::json!({
+        "id": "q2", "from": user, "widget_id": "w1",
+        "type": {"type": "data"}, "data": "hello"
+    });
+
+    for (field, kind, payload) in [
+        ("widget_query", "WidgetQuery", widget),
+        ("shared_widget_query", "SharedWidgetQuery", shared),
+    ] {
+        let update = serde_json::json!({"update_id": 1, (field): payload});
+        let event = convert_update(&serde_json::from_value(update).unwrap()).unwrap();
+        assert_eq!(event.event_type, EventType::Other(kind.to_string()));
+        assert_eq!(event.reply_plugin.as_deref(), Some("TGAdapter"));
+        let data: serde_json::Value = serde_json::from_str(&event.data).unwrap();
+        assert_eq!(data[field], payload);
+    }
+}
+
+#[test]
+fn inline_callback_without_message_is_forwarded() {
+    let event = convert_update(&update(
+        r#"{"update_id":1,"callback_query":{
+            "id":"q1","from":{"id":7,"is_bot":false,"first_name":"u"},
+            "chat_instance":"chat","inline_message_id":"inline","data":"click"}}"#,
+    ))
+    .expect("event");
+    assert_eq!(event.event_type, EventType::Other("CallbackQuery".to_string()));
+    let data: serde_json::Value = serde_json::from_str(&event.data).unwrap();
+    assert_eq!(data["callback_query"]["inline_message_id"], "inline");
+}
+
+#[test]
+fn widget_and_inviter_are_preserved_as_message_content() {
+    for (field, payload) in [
+        ("widget", serde_json::json!({"html": "<p>Hello</p>"})),
+        (
+            "write_access_allowed",
+            serde_json::json!({"inviter": {"id": 7, "is_bot": false, "first_name": "u"}}),
+        ),
+    ] {
+        let update = serde_json::json!({"update_id": 1, "message": {
+            "message_id": 1, "date": 0, "chat": {"id": 5, "type": "private"}, (field): payload
+        }});
+        let event = convert_update(&serde_json::from_value(update).unwrap()).unwrap();
+        let content = event.message.unwrap().content;
+        let [ContentItem::Other { kind, data }] = content.as_slice() else {
+            panic!("expected one Telegram-specific content item");
+        };
+        assert_eq!(kind, field);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(data).unwrap(), payload);
+    }
+}
+
+#[test]
 fn rich_message_yields_other_content_item() {
     // A 10.1 rich message can have neither text nor caption; ensure the event
     // still carries content instead of being empty.
@@ -114,11 +174,16 @@ fn rich_message_yields_other_content_item() {
         r#"{"update_id":1,"message":{
             "message_id":1,"date":0,
             "chat":{"id":5,"type":"private"},
-            "rich_message":{"blocks":[]}}}"#,
+            "rich_message":{"blocks":[{"type":"expandable_blockquote","blocks":[{"type":"divider"}]}]}}}"#,
     ))
     .expect("event");
     let content = ev.message.expect("message").content;
-    assert!(content.iter().any(|c| matches!(c, ContentItem::Other { kind, .. } if kind == "rich_message")));
+    let [ContentItem::Other { kind, data }] = content.as_slice() else {
+        panic!("expected a rich message content item");
+    };
+    assert_eq!(kind, "rich_message");
+    let data: serde_json::Value = serde_json::from_str(data).unwrap();
+    assert_eq!(data["blocks"][0]["blocks"][0]["type"], "divider");
 }
 
 #[test]

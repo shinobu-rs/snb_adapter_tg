@@ -16,7 +16,7 @@ use crate::state;
 /// narrowing between getUpdates calls, and the server default EXCLUDES
 /// chat_member / message_reaction / message_reaction_count — so always send
 /// the complete list. Revisit on frankenstein upgrades (new variants).
-const ALL_UPDATES: [AllowedUpdate; 27] = [
+const ALL_UPDATES: [AllowedUpdate; 29] = [
     AllowedUpdate::Message,
     AllowedUpdate::EditedMessage,
     AllowedUpdate::ChannelPost,
@@ -31,6 +31,8 @@ const ALL_UPDATES: [AllowedUpdate; 27] = [
     AllowedUpdate::InlineQuery,
     AllowedUpdate::ChosenInlineResult,
     AllowedUpdate::CallbackQuery,
+    AllowedUpdate::WidgetQuery,
+    AllowedUpdate::SharedWidgetQuery,
     AllowedUpdate::ShippingQuery,
     AllowedUpdate::PreCheckoutQuery,
     AllowedUpdate::PurchasedPaidMedia,
