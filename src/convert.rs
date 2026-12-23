@@ -26,15 +26,10 @@ pub(crate) fn convert_update(update: &Update) -> Option<Event> {
             // No consumer existed for the teloxide-era shape (verified), so the
             // serialization change is not a break.
             let data = serde_json::to_string(content).unwrap_or_default();
-            Some(Event {
-                event_type: EventType::Other(kind_name.to_string()),
-                source: "tg-adapter".to_string(),
-                data,
-                command: None,
-                message: None,
-                reply_plugin: Some("TGAdapter".to_string()),
-                target_plugin: None,
-            })
+            Some(
+                Event::typed(EventType::Other(kind_name.to_string()), "tg-adapter", data)
+                    .with_reply_plugin("TGAdapter"),
+            )
         }
     }
 }
@@ -282,6 +277,9 @@ fn convert_message(kind_name: &str, msg: &frankenstein::types::Message) -> Optio
         event_type,
         source: "tg-adapter".to_string(),
         data: kind_name.to_string(),
+        sub_type: None,
+        extra: BTreeMap::new(),
+        cancelled: false,
         command,
         message,
         reply_plugin: Some("TGAdapter".to_string()),

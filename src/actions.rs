@@ -143,15 +143,13 @@ async fn run_action(bot: Bot, method: String, data: String, reply_plugin: Option
         if ok { "result" } else { "error" }.to_string(),
         payload,
     );
-    let event = Event {
-        event_type: EventType::Other("tg:response".to_string()),
-        source: "tg-adapter".to_string(),
-        data: serde_json::Value::Object(body).to_string(),
-        command: None,
-        message: None,
-        reply_plugin: Some("TGAdapter".to_string()),
-        target_plugin: Some(target),
-    };
+    let event = Event::typed(
+        EventType::Other("tg:response".to_string()),
+        "tg-adapter",
+        serde_json::Value::Object(body).to_string(),
+    )
+    .with_reply_plugin("TGAdapter")
+    .with_target_plugin(target);
     snb_core::context::bot().emit_event(event);
 }
 

@@ -71,8 +71,63 @@ async fn send_message_items(bot: Bot, chat_id: i64, msg: Message, origin: String
                 format,
             } => text.push_text(item_text, format),
             ContentItem::File { .. } | ContentItem::Image { .. } => attachments.push(item),
+            ContentItem::Audio {
+                source,
+                file_name,
+                file_id,
+                ..
+            } => attachments.push(ContentItem::File {
+                source,
+                file_name,
+                file_id,
+            }),
+            ContentItem::Voice {
+                source, file_id, ..
+            } => attachments.push(ContentItem::File {
+                source,
+                file_name: Some("voice.ogg".to_string()),
+                file_id,
+            }),
+            ContentItem::Video {
+                source,
+                file_name,
+                file_id,
+                caption,
+                ..
+            } => {
+                if let Some(cap) = caption {
+                    text.push_text(cap, None);
+                }
+                attachments.push(ContentItem::File {
+                    source,
+                    file_name,
+                    file_id,
+                });
+            }
+            ContentItem::Location {
+                latitude,
+                longitude,
+                title,
+                content,
+            } => {
+                let label = title.or(content).unwrap_or_default();
+                let formatted = if label.is_empty() {
+                    format!("{latitude}, {longitude}")
+                } else {
+                    format!("{label} ({latitude}, {longitude})")
+                };
+                text.push_text(formatted, None);
+            }
+            ContentItem::Mention { user_id, name } => {
+                if let Some(display) = name.or(user_id) {
+                    text.push_text(format!("@{display}"), None);
+                }
+            }
             ContentItem::Other { kind, .. } => {
                 log::debug!("TGAdapter ignored unsupported outgoing content kind: {kind}");
+            }
+            other => {
+                log::debug!("TGAdapter ignored unsupported outgoing content item: {other:?}");
             }
         }
     }
@@ -161,7 +216,7 @@ async fn send_message_items(bot: Bot, chat_id: i64, msg: Message, origin: String
                     .await,
                 );
             }
-            ContentItem::Text { .. } | ContentItem::Other { .. } => unreachable!(),
+            _ => unreachable!(),
         }
     }
 
@@ -642,6 +697,7 @@ fn parse_mode_from_format(format: TextFormat) -> ParseMode {
         TextFormat::Markdown => ParseMode::Markdown,
         TextFormat::MarkdownV2 => ParseMode::MarkdownV2,
         TextFormat::Html => ParseMode::Html,
+        _ => ParseMode::Html,
     }
 }
 
@@ -701,6 +757,13 @@ fn file_upload_from_source(
                 _ => Ok((FileUpload::from(path), None)),
             }
         }
+        FileSource::Base64(data) => {
+            let name = non_empty(file_name).unwrap_or_else(|| "file.bin".to_string());
+            let bytes = decode_base64_image(&data).context("invalid base64 file data")?;
+            let out = outbox_write(&name, &bytes)?;
+            Ok((FileUpload::from(out.clone()), Some(out)))
+        }
+        other => anyhow::bail!("TGAdapter unsupported file source: {other:?}"),
     }
 }
 
@@ -729,6 +792,7 @@ fn file_upload_from_image(
             let out = outbox_write(&name, &bytes)?;
             Ok((FileUpload::from(out.clone()), Some(out)))
         }
+        other => anyhow::bail!("TGAdapter unsupported image source: {other:?}"),
     }
 }
 
